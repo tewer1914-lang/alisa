@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Вселенная Алисы</title>
+<meta name="claude:search" content="Интерактивный космический подарок для Алисы: северное сияние, созвездие, полёт по трём планетам, послание, звёздная карта с пожеланиями и имя из звёзд. Сцены переключаются кнопками, карту можно двигать и приближать.">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,500;1,400&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#f3f0ff;--sky:#02040d;--mint:#8ff5d2;color-scheme:dark;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--sky);color:var(--ink);font-family:"Cormorant Garamond",Georgia,serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+#ui{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;text-align:center;padding:calc(20px + env(safe-area-inset-top,0px)) 20px calc(6vh + env(safe-area-inset-bottom,0px));pointer-events:none;text-shadow:0 0 16px #02040d,0 0 34px #02040d}
+#tx{font-size:clamp(1.5rem,3.6vw,2.4rem);line-height:1.4;max-width:30ch;margin-bottom:22px}
+#tx div{margin-bottom:.35em}
+.msg{justify-content:center!important}
+.msg #tx{pointer-events:auto;overflow-y:auto;min-height:0;font-size:clamp(1.1rem,2.3vw,1.45rem);max-width:34em;padding:22px;border:1px solid rgba(190,220,255,.22);border-radius:22px;background:rgba(8,14,40,.5);backdrop-filter:blur(12px)}
+.top #tx{order:-1;margin-top:48px;margin-bottom:auto}
+button{pointer-events:auto;flex:none;font:italic 400 1.25rem "Cormorant Garamond",Georgia,serif;color:var(--ink);background:rgba(150,180,255,.1);border:1px solid rgba(200,220,255,.4);border-radius:99px;padding:.65em 1.8em;cursor:pointer;backdrop-filter:blur(10px)}
+button:hover,button:focus-visible{border-color:var(--mint);box-shadow:0 0 30px rgba(143,245,210,.35);outline:none}
+#load{position:fixed;left:0;right:0;top:48%;text-align:center;font-size:1.3rem;transition:opacity 1s;pointer-events:none}
+.rip{position:fixed;width:20px;height:20px;margin:-10px;border:1px solid var(--mint);border-radius:50%;pointer-events:none;box-shadow:0 0 20px var(--mint)}
+</style></head><body>
+<div id="load">Зажигаем звёзды…</div>
+<main id="ui"><div id="tx" aria-live="polite"></div><button id="btn" hidden></button></main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+<script>
+(()=>{
+const $=s=>document.querySelector(s),ui=$('#ui'),tx=$('#tx'),btn=$('#btn'),weak=(navigator.hardwareConcurrency||4)<=4;
+let renderer;
+try{renderer=new THREE.WebGLRenderer({antialias:!weak});gsap.version}catch(e){$('#load').textContent='Алиса, с праздником! Открой эту страницу в обновлённом браузере, чтобы увидеть свою вселенную.';return}
+renderer.setPixelRatio(Math.min(devicePixelRatio,weak?1:1.5));renderer.autoClear=false;document.body.prepend(renderer.domElement);
+const U={t:{value:0},stars:{value:0},aur:{value:0},warm:{value:0},res:{value:new THREE.Vector2()},m:{value:new THREE.Vector2()}};
+const skyScene=new THREE.Scene(),ortho=new THREE.Camera(),scene=new THREE.Scene();
+const cam=new THREE.PerspectiveCamera(55,1,.1,200);cam.position.z=10;
+
+/* небо: туманности, Млечный Путь, северное сияние */
+skyScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.ShaderMaterial({uniforms:U,depthWrite:false,
+vertexShader:'void main(){gl_Position=vec4(position.xy,0.,1.);}',
+fragmentShader:`
+uniform float t,aur,warm,stars;uniform vec2 res,m;
+float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}
+float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<5;i++){v+=a*n(p);p=p*2.03+7.1;a*=.5;}return v;}
+void main(){
+ vec2 uv=gl_FragCoord.xy/res;float as=res.x/res.y;vec2 p=vec2(uv.x*as,uv.y)+m*.02;
+ vec3 c=mix(vec3(.012,.025,.07),vec3(.004,.006,.025),uv.y);
+ float band=exp(-pow((uv.y-uv.x*.7-.2)*3.6,2.));
+ float d=fbm(p*5.+fbm(p*9.));
+ c+=stars*band*(vec3(.16,.14,.24)*d*d*1.6+vec3(.12,.08,.06)*pow(fbm(p*14.),3.));
+ c*=1.-band*smoothstep(.45,.75,fbm(p*7.+3.))*.45;
+ c+=stars*vec3(.22,.05,.3)*pow(fbm(p*2.+vec2(t*.008,0)),4.)*1.4;
+ c+=stars*vec3(.02,.14,.3)*pow(fbm(p*2.6+9.-t*.006),4.)*1.5;
+ for(int i=0;i<3;i++){float k=float(i);
+  float x=p.x*(1.3+k*.4)+k*4.7;
+  float base=.38+k*.13+.22*(fbm(vec2(x*.9+t*.035,k))-.5)+.04*sin(x*3.+t*.2);
+  float y=uv.y-base;
+  float curtain=smoothstep(-.025,.015,y)*exp(-max(y,0.)*(6.-k));
+  float rays=.25+1.3*pow(n(vec2(x*22.+fbm(vec2(x*3.,t*.1))*6.,t*.25)),2.);
+  float patchy=smoothstep(.25,.7,fbm(vec2(x*1.4-t*.05,k*3.)));
+  vec3 col=mix(vec3(.1,1.,.55),vec3(.05,.65,.9),smoothstep(0.,.14,y+k*.03));
+  col=mix(col,vec3(.45,.2,.95),smoothstep(.09,.3,y));
+  c+=col*curtain*rays*patchy*aur*(.75-k*.15);
+ }
+ c=mix(c,c*vec3(1.2,.9,1.15)+vec3(.015,0,.02),warm);
+ gl_FragColor=vec4(c+(h(gl_FragCoord.xy)-.5)/255.,1.);
+}`})));
+
+
+const R=(a,b)=>a+Math.random()*(b-a),TR={value:0};
+function starMat(o,wrap){return new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,defines:wrap?{WRAP:1}:{},
+uniforms:{t:U.t,o,m:U.m,tr:TR,pr:{value:renderer.getPixelRatio()}},
+vertexShader:`attribute float s;attribute vec3 col;uniform float t,pr,tr;uniform vec2 m;varying vec3 v;varying float tw,big;
+void main(){vec3 q=position;
+#ifdef WRAP
+q.z=mod(q.z+tr,60.)-55.;
+#endif
+vec4 p=modelViewMatrix*vec4(q,1.);tw=.72+.28*sin(t*(1.+fract(s*7.3)*2.)+position.x*13.+position.y*7.);v=col;big=step(3.,s);gl_PointSize=s*pr*(big>0.?5.:2.)*min(3.,10./-p.z);gl_Position=projectionMatrix*p;
+vec2 d=gl_Position.xy/gl_Position.w-m;gl_Position.xy+=d*exp(-dot(d,d)*25.)*.25*gl_Position.w;}`,
+fragmentShader:`uniform float o;varying vec3 v;varying float tw,big;
+void main(){vec2 q=gl_PointCoord-.5;float r=length(q);float a=big>0.?exp(-r*r*260.)+.3*exp(-r*9.)+.35*exp(-abs(q.x*q.y)*900.)*max(0.,1.-r*2.):smoothstep(.5,0.,r);gl_FragColor=vec4(v,a*tw*o*step(r,.5));}`})}
+const tints=[[1,1,1],[.7,.82,1],[1,.88,.7],[.65,1,.9],[.88,.72,1]];
+function geo(pos,size){const g=new THREE.BufferGeometry(),col=[];size.forEach(()=>col.push(...tints[Math.random()*5|0]));
+g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('s',new THREE.Float32BufferAttribute(size,1));g.setAttribute('col',new THREE.Float32BufferAttribute(col,3));return g}
+function cloud(n,f,o,wrap){const P=[],S=[];for(let i=0;i<n;i++){const [x,y,z,s]=f(i);P.push(x,y,z);S.push(s)}const p=new THREE.Points(geo(P,S),starMat(o,wrap));p.frustumCulled=false;return p}
+const small=()=>Math.pow(Math.random(),4)*1.6+.45,N=weak?7000:15000;
+scene.add(cloud(N,i=>{const x=R(-45,45);return[x,i<N/2?R(-36,36):x*.55+(R(-6,6)+R(-6,6)),R(-55,5),Math.random()<.003?R(3,4):small()]},U.stars,true));
+/* галактики */
+const gal={value:0},far={value:0};
+const galaxy=cloud(weak?3000:7000,i=>{const r=Math.pow(Math.random(),1.6)*7,a=i%4*1.571+r*.85+R(-.35,.35);return[Math.cos(a)*r,R(-.25,.25)*(1-r/8),Math.sin(a)*r,small()]},gal);
+galaxy.position.set(0,.5,-7);galaxy.rotation.x=.75;scene.add(galaxy);
+const minis=[[-7,7,-22],[8,-2,-28]].map(p=>{const g=cloud(900,i=>{const r=Math.random()*3,a=i%2*3.14+r*1.6+R(-.4,.4);return[Math.cos(a)*r,Math.sin(a)*r*.4,0,small()]},far);g.position.set(...p);scene.add(g);return g});
+/* планеты */
+const NOISE=`float h(vec3 p){return fract(sin(dot(p,vec3(17.1,31.7,11.3)))*43758.5);}float n(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);float a=mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),b=mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+1.),f.x),f.y);return mix(a,b,f.z);}float fb(vec3 p){return n(p)*.55+n(p*2.1)*.28+n(p*4.3)*.17;}`;
+function planet(c1,c2,glow,aurora,hills){const g=new THREE.Group(),u={t:U.t,a:{value:new THREE.Color(c1)},b:{value:new THREE.Color(c2)},g:{value:new THREE.Color(glow)},au:{value:aurora},hi:{value:hills}};
+g.add(new THREE.Mesh(new THREE.SphereGeometry(2,96,96),new THREE.ShaderMaterial({uniforms:u,vertexShader:NOISE+`uniform float hi;varying vec3 p,nn;varying float e;void main(){e=pow(1.-abs(n(position*3.)*2.-1.),4.)*hi;p=position;nn=normalize(normalMatrix*normal);gl_Position=projectionMatrix*modelViewMatrix*vec4(position*(1.+e*.14),1.);}`,
+fragmentShader:NOISE+`uniform float t,au;uniform vec3 a,b,g;varying vec3 p,nn;varying float e;void main(){float s=fb(p*1.8+fb(p*3.));vec3 c=mix(a,b,smoothstep(.3,.7,s));c*=.12+max(dot(nn,normalize(vec3(-.6,.5,.6))),0.);c+=smoothstep(.55,.8,fb(p*3.+t*.05))*.18;c+=g*pow(1.-max(nn.z,0.),2.5)+g*e*e*.9;float band=exp(-pow((abs(p.y)-1.35-fb(p*3.+t*.15)*.5+.25)*6.,2.));c+=au*band*mix(vec3(.1,1.,.6),vec3(.2,.5,1.),fb(p*6.-t*.2))*(.5+n(p*14.+t));gl_FragColor=vec4(c,1.);}`})));
+g.add(new THREE.Mesh(new THREE.SphereGeometry(2.45,48,48),new THREE.ShaderMaterial({uniforms:u,transparent:true,depthWrite:false,side:THREE.BackSide,blending:THREE.AdditiveBlending,vertexShader:'varying vec3 nn;void main(){nn=normalize(normalMatrix*normal);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'uniform vec3 g;varying vec3 nn;void main(){gl_FragColor=vec4(g,pow(clamp(-nn.z*1.7,0.,1.),2.));}'})));
+g.visible=false;scene.add(g);return g}
+const worlds=[planet(0x062a3a,0x1f9e86,0x2affc0,1,0),planet(0x1b2a6b,0xc9a86a,0x5c8cff,0,0),planet(0x1c0b38,0x6a3aa8,0xc070ff,0,1)];
+const ring=cloud(4000,()=>{const a=R(0,6.28),r=Math.random()<.5?R(2.7,3.2):R(3.4,3.9);return[Math.cos(a)*r,R(-.02,.02),Math.sin(a)*r,R(.4,1.3)]},{value:1});ring.rotation.set(.35,0,.25);worlds[1].add(ring);
+const moon=planet(0x8d87a8,0xe8e4ff,0x8878c0,0,.3);moon.visible=true;moon.scale.setScalar(.38);moon.position.set(2.3,2.2,-2);worlds[2].add(moon);
+function constellation(strokes){
+ const grp=new THREE.Group(),P=[],S=[],L=[];
+ strokes.forEach(st=>{for(let i=0;i<st.length-1;i++){const a=st[i],b=st[i+1],k=Math.max(1,Math.round(Math.hypot(b[0]-a[0],b[1]-a[1])/.4));
+  for(let j=0;j<k;j++){const at=q=>[a[0]+(b[0]-a[0])*q,a[1]+(b[1]-a[1])*q,Math.sin((a[0]+(b[0]-a[0])*q)*2.3)*.15];
+   const u=at(j/k),w=at((j+1)/k);L.push(...u,...w);P.push(...u);S.push(j?R(1.4,2.4):R(3.2,4.2));if(j==k-1){P.push(...w);S.push(R(3.2,4.2))}}}});
+ const from=P.map(()=>R(-12,12)),o={value:0},lm=new THREE.LineBasicMaterial({color:0x9fdcff,transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false});
+ const g=geo(P.slice(),S),lg=new THREE.BufferGeometry();lg.setAttribute('position',new THREE.Float32BufferAttribute(L,3));
+ const pts=new THREE.Points(g,starMat(o));pts.frustumCulled=false;grp.add(pts,new THREE.LineSegments(lg,lm));scene.add(grp);
+ const c={grp,o,gather:0,draw:0,line:.6,update(t){
+  const a=g.attributes.position.array,e=c.gather;for(let i=0;i<a.length;i++)a[i]=from[i]+(P[i]-from[i])*e;g.attributes.position.needsUpdate=true;
+  lg.setDrawRange(0,Math.floor(c.draw*L.length/6)*2);lm.opacity=c.line*o.value*(.75+.25*Math.sin(t*1.3));lm.color.setHSL(.52+.14*Math.sin(t*.3),.9,.75)}};
+ return c}
+
+/* большое созвездие: восьмилучевая звезда в двух кольцах */
+const at=(i,r)=>[Math.cos(i*Math.PI/8)*r,Math.sin(i*Math.PI/8)*r],loop=f=>[...Array(17)].map((_,i)=>f(i%16));
+const fig=constellation([loop(i=>at(i,i%2?.9:2.3)),loop(i=>at(i,i%2?1.5:1.25)),...[0,4,8,12].map(i=>[at(i,2.3),at(i+2,.4),at(i+4,2.3)])]);
+const letters=[
+ [[[0,0],[.5,1.6],[1,0]],[[.22,.7],[.78,.7]]],
+ [[[0,0],[.25,.2],[.4,1.6],[1,1.6],[1,0]]],
+ [[[0,1.6],[0,0],[1,1.6],[1,0]]],
+ [[[1,1.35],[.65,1.6],[.25,1.45],[0,1],[0,.6],[.25,.15],[.65,0],[1,.25]]],
+ [[[0,0],[.5,1.6],[1,0]],[[.22,.7],[.78,.7]]]];
+const name=constellation(letters.flatMap((l,i)=>l.map(s=>s.map(([x,y])=>[x+i*1.45-3.4,y-.8]))));
+
+
+/* карта */
+const map=new THREE.Group(),mo={value:0},ml=new THREE.LineBasicMaterial({color:0x7fc8ff,transparent:true,opacity:0});scene.add(map);
+const bright=[];[[-3,3],[2.5,3.5],[-1,.8],[3.5,0],[-3.5,-2],[1,-1.8],[-.5,-4],[3,-3.8]].forEach(([x,y])=>{const P=[[x,y,0]];for(let i=0;i<5;i++)P.push([P[i][0]+R(.3,.9)*(i%2?1:-.5),P[i][1]+R(-.8,.8),0]);
+map.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(P.map(p=>new THREE.Vector3(...p))),ml),cloud(6,i=>[...P[i],i?2:6],mo));bright.push(new THREE.Vector3(x,y,0))});
+const wishes=['Пусть сегодня случится что-нибудь хорошее','Пусть удача чаще оказывается на твоей стороне','Пусть каждый день будет интереснее предыдущего','Пусть поводов для улыбки становится только больше','Пусть хорошие новости приходят без предупреждения','Пусть любимые занятия всегда находят время','Пусть новые места дарят яркие открытия','Пусть всё задуманное складывается легко'];
+/* метеоры */
+const meteors=[0,1,2,3,4].map(i=>{const g=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3(2.2,1.1,0)]);g.setAttribute('color',new THREE.Float32BufferAttribute([1,1,1,0,0,0],3));
+const l=new THREE.Line(g,new THREE.LineBasicMaterial({vertexColors:true,transparent:true,blending:THREE.AdditiveBlending}));l.userData={wait:2+i*3,life:0};scene.add(l);return l});
+let fit=1,nameFit=1,step=0;
+function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);renderer.getDrawingBufferSize(U.res.value);cam.aspect=w/h;cam.updateProjectionMatrix();const vw=10.4*w/h;fit=Math.min(1,vw/5.6);nameFit=Math.min(1.5,vw*.9/7)}
+addEventListener('resize',resize);resize();
+const mouse=new THREE.Vector2(),ptr=new Map(),el=renderer.domElement;let moved=0,msgTimer;
+const zoom=k=>step==6&&map.scale.setScalar(Math.min(3,Math.max(.4,map.scale.x*k)));
+const aim=e=>mouse.set(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2);
+el.onpointerdown=e=>{el.setPointerCapture(e.pointerId);ptr.set(e.pointerId,[e.clientX,e.clientY]);moved=0;aim(e)};
+el.onpointermove=e=>{aim(e);const p=ptr.get(e.pointerId);if(!p)return;const dx=e.clientX-p[0],dy=e.clientY-p[1];moved+=Math.abs(dx)+Math.abs(dy);
+ if(step==6){const q=[...ptr].find(([id])=>id!=e.pointerId);if(q){const d=(x,y)=>Math.hypot(x-q[1][0],y-q[1][1]);zoom(d(e.clientX,e.clientY)/(d(...p)||1))}else{const k=10.4/innerHeight;map.position.x=THREE.MathUtils.clamp(map.position.x+dx*k,-8,8);map.position.y=THREE.MathUtils.clamp(map.position.y-dy*k,-9,9)}}
+ ptr.set(e.pointerId,[e.clientX,e.clientY])};
+el.onpointercancel=e=>ptr.delete(e.pointerId);
+el.onpointerup=e=>{ptr.delete(e.pointerId);if(step!=6||moved>12)return;map.updateMatrixWorld();
+ bright.some((b,i)=>{const v=b.clone().applyMatrix4(map.matrixWorld).project(cam),x=(v.x+1)/2*innerWidth,y=(1-v.y)/2*innerHeight;if(Math.hypot(x-e.clientX,y-e.clientY)>34)return false;
+  const d=document.body.appendChild(document.createElement('div'));d.className='rip';d.style.left=x+'px';d.style.top=y+'px';gsap.to(d,{scale:6,opacity:0,duration:1.4,onComplete:()=>d.remove()});say([wishes[i]]);return true})};
+el.onwheel=e=>zoom(e.deltaY>0?.9:1.1);
+const clock=new THREE.Clock();let lit=0;const L={v:0};
+renderer.setAnimationLoop(()=>{const dt=Math.min(clock.getDelta(),.05),t=U.t.value+=dt;
+ U.m.value.lerp(mouse,.04);const still=step==6?0:1;
+ cam.position.set(still*(U.m.value.x*.6+Math.sin(t*.11)*.3),still*U.m.value.y*.4,10);cam.lookAt(0,0,-4);
+ galaxy.rotation.y=t*.05;minis.forEach((g,i)=>g.rotation.z=t*.03*(i?1:-1));
+ const tall=innerHeight>innerWidth;
+ worlds.forEach(w=>{w.children[0].rotation.y=t*.07;w.position.x=tall?0:.4*Math.sin(t*.2);w.position.y=1.6});
+ worlds.forEach(w=>w.scale.setScalar(fit));
+ fig.grp.scale.setScalar(fit);fig.grp.position.y=1.5;fig.grp.rotation.set(Math.sin(t*.17)*.15,Math.sin(t*.25)*.6,t*.03);
+ fig.grp.children[0].geometry.setDrawRange(0,Math.floor(L.v*fig.grp.children[0].geometry.attributes.s.count));
+ name.grp.scale.setScalar(nameFit);name.grp.position.y=1;name.grp.rotation.y=Math.sin(t*.3)*.1;fig.update(t);name.update(t);
+ meteors.forEach(l=>{const d=l.userData;if((d.wait-=dt)<0){d.wait=step==4?R(.5,2):R(5,12);d.life=1.4;l.position.set(R(-5,12),R(2,7),R(-12,-4))}d.life-=dt;l.visible=d.life>0;l.position.x-=dt*11;l.position.y-=dt*5.5;l.material.opacity=Math.max(0,Math.sin(d.life/1.4*3.14))*U.stars.value});
+ renderer.clear();renderer.render(skyScene,ortho);renderer.render(scene,cam)});
+/* сцены */
+function say(lines,delay=0,gap=.5){gsap.killTweensOf(tx.children);tx.innerHTML=lines.map(l=>`<div>${l}</div>`).join('');tx.scrollTop=0;gsap.fromTo(tx.children,{opacity:0,y:14,filter:'blur(8px)'},{opacity:1,y:0,filter:'blur(0px)',duration:1.4,delay,stagger:gap})}
+let tl,calls=[];const later=(s,f)=>calls.push(gsap.delayedCall(s,f));
+function button(label,s){later(s,()=>{btn.textContent=label;btn.hidden=false;gsap.fromTo(btn,{opacity:0},{opacity:1,duration:1})})}
+const to=(o,v,d=2,delay=0)=>gsap.to(o,{...v,duration:d,delay,ease:'power2.inOut',overwrite:'auto'});
+function fly(i){to(TR,{value:TR.value+60},3.5);worlds.forEach((w,k)=>{if(w.visible&&k!=i)gsap.to(w.position,{z:14,duration:2,ease:'power2.in',onComplete:()=>w.visible=false})});
+ if(i>=0){const w=worlds[i];w.visible=true;gsap.fromTo(w.position,{z:-70},{z:-1,duration:3.5,ease:'power3.out'})}}
+function go(i){step=i;calls.forEach(c=>c.kill());calls=[];btn.hidden=true;tx.innerHTML='';ui.className=i==5?'msg':i==6?'top':'';
+ to(mo,{value:i==6?1:0});to(ml,{opacity:i==6?.45:0});to(gal,{value:i==5?.7:i==8?.55:0},3);to(far,{value:i<2||i==8?.8:0});
+ to(U.aur,{value:[1,.6,1,.3,.4,.45,.25,1.35,1.2][i]},4,i==7?6:0);to(U.warm,{value:i==4||i==5?1:0});
+ to(fig.o,{value:i==1?1:0});if(i<7){to(name.o,{value:0},1);to(name,{gather:0,draw:0},1)}
+ if(i==0){to(U.stars,{value:1},4);say(['Иногда самые красивые вещи появляются совершенно неожиданно…'],3);later(10,()=>say(['Алиса, добро пожаловать в свою маленькую вселенную']));button('Начать путешествие',12)}
+ if(i==1){fly(-1);L.v=0;fig.gather=fig.draw=0;to(fig,{gather:1},3,1);to(L,{v:1},4,1);to(fig,{draw:1,line:.8},5,4);say(['У каждого человека есть что-то особенное.','И иногда даже целая вселенная не способна передать, насколько прекрасен этот мир'],3,2.5);button('Посмотреть дальше',9)}
+ if(i>1&&i<5){fly(i-2);say([['Планета северного сияния','Планета звёзд','Планета мечт'][i-2]],1.5);later(5,()=>say([['Пусть каждый день приносит что-то прекрасное','Пусть даже самые смелые мечты находят дорогу к исполнению','Пусть впереди будет много счастливых моментов, открытий и приятных неожиданностей'][i-2]]));button(i<4?'Лететь к следующему миру':'Получить послание',7)}
+ if(i==5){fly(-1);say(['Алиса, этот небольшой сайт создан специально для тебя.','Хочется пожелать тебе побольше радостных дней, искренних улыбок, интересных событий и незабываемых впечатлений.','Пусть рядом всегда будут хорошие люди, пусть всё задуманное постепенно получается, а каждый новый день приносит что-нибудь приятное.','Никогда не переставай мечтать, открывать для себя новое и наслаждаться красивыми моментами жизни.','И пусть в твоей собственной вселенной всегда будет место для чего-то удивительного'],2,1.8);button('Открыть звёздную карту',11)}
+ if(i==6){map.position.set(0,0,0);map.scale.setScalar(Math.min(1,10.4*cam.aspect/9));say(['Нажимай на яркие звёзды. Карту можно двигать и приближать'],1);button('К главному сюрпризу',4)}
+ if(i==7){to(U.stars,{value:.25},3);to(U.stars,{value:1},5,7);to(name.o,{value:1},3,3);to(name,{gather:1},8,4);to(name,{draw:1,line:.9},4,11);later(15,()=>say(['Алиса, пусть твоя вселенная всегда будет наполнена яркими моментами, удивительными событиями и счастьем!','С праздником!'],0,3));button('Остаться среди звёзд',21)}
+ if(i==8){to(name,{gather:1,draw:1,line:.9},2);to(name.o,{value:1});button('Посмотреть ещё раз',3)}
+}
+btn.onclick=()=>go((step+1)%9);
+$('#load').style.opacity=0;go(0);
+})();
+</script></body></html>
